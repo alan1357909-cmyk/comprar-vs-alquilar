@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Buy vs. rent — Optimization Techniques & Programs</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{
+  --bg:#f6f5f0;--fg:#1a1a18;--mut:#64635c;--card:#ffffff;--line:#dfddd4;
+  --a:#1f6feb;--b:#d96b27;--ok:#1e7e48;--bad:#b93829;
+  color-scheme:light;
+}
+@media(prefers-color-scheme:dark){
+  :root{
+    --bg:#141413;--fg:#ecebe6;--mut:#a3a29a;--card:#1e1d1b;--line:#33322e;
+    --a:#6ba4ff;--b:#f08e4d;--ok:#56c284;--bad:#ff7868;
+    color-scheme:dark;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1160px;margin:0 auto;padding:18px}
+h1{font-size:22px;margin:0 0 4px}
+.sub{color:var(--mut);margin:0 0 16px}
+.grid{display:grid;grid-template-columns:315px 1fr;gap:16px;align-items:start}
+@media(max-width:860px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+.ctl{margin-bottom:10px}
+.ctl label{display:flex;justify-content:space-between;font-size:12.5px;color:var(--mut);margin-bottom:2px}
+.ctl b{color:var(--fg);font-weight:600}
+input[type=range]{width:100%;accent-color:var(--a)}
+.chk{display:flex;align-items:center;gap:8px;font-size:13px;margin:10px 0;cursor:pointer}
+button,select{font:inherit;padding:7px 10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg)}
+button{cursor:pointer;width:100%;font-weight:600}
+button:hover{border-color:var(--a)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px;margin-bottom:14px}
+.kpi small{color:var(--mut);display:block;font-size:12px}
+.kpi strong{font-size:19px;display:block;margin-top:2px}
+.kpi .foot{font-size:11.5px;color:var(--mut);margin-top:2px}
+.A{color:var(--a)}.B{color:var(--b)}
+.head-row{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+h2{font-size:15px;margin:0}
+.leg{display:flex;gap:14px;font-size:12.5px;color:var(--mut);margin-bottom:6px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:middle}
+svg{width:100%;height:auto;display:block}
+.scroll{overflow-x:auto;max-height:360px;overflow-y:auto}
+table{border-collapse:collapse;width:100%;font-size:12.5px;white-space:nowrap}
+th,td{padding:5px 8px;text-align:right;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+th{position:sticky;top:0;background:var(--card);z-index:1}
+.chk-item{font-size:12.5px;padding:3px 0;display:flex;justify-content:space-between;gap:10px}
+.ok{color:var(--ok);font-weight:600}.bad{color:var(--bad);font-weight:600}
+.ref-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);font-size:12px;color:var(--mut)}
+.note{color:var(--mut);font-size:12px;margin:8px 0 0}
+</style>
+</head>
+<body>
+<main>
+  <h1>Buy vs. rent</h1>
+  <p class="sub">Net worth comparison after T years (monthly model, same budget: max(out_A, out_B)).</p>
+  <div class="grid">
+    <aside class="card" id="ctl"></aside>
+    <section>
+      <div class="kpis" id="kpis"></div>
+      <div class="card">
+        <div class="head-row">
+          <h2>Net worth evolution</h2>
+          <select id="vista" aria-label="Net worth view">
+            <option value="n">Nominal</option>
+            <option value="r">Real (today's €)</option>
+            <option value="d">Present value</option>
+          </select>
+        </div>
+        <div class="leg">
+          <span><i class="dot" style="background:var(--a)"></i>Net worth A (Buy)</span>
+          <span><i class="dot" style="background:var(--b)"></i>Net worth B (Rent)</span>
+        </div>
+        <div id="chart"></div>
+      </div>
+      <div class="card">
+        <div class="head-row"><h2>Annual table</h2><span class="note" id="tbl-sub"></span></div>
+        <div class="scroll" id="tbl"></div>
+      </div>
+      <div class="card">
+        <div class="head-row"><h2>Numerical reconciliation &amp; Python reference</h2><span id="ref-badge"></span></div>
+        <div id="chk"></div>
+        <div class="ref-grid" id="ref"></div>
+      </div>
+    </section>
+  </div>
+</main>
+<script>
+const SPEC = [
+  ["precio", "Property price", "€", 50000, 1000000, 5000, 200000],
+  ["entrada", "Down payment (equity)", "%", 0, 80, 0.5, 20],
+  ["costes", "Purchase costs (% of price)", "%", 0, 15, 0.1, 10],
+  ["tin", "Nominal mortgage rate (TIN)", "%", 0, 12, 0.05, 3.5],
+  ["imp", "Property tax", "%", 0, 3, 0.05, 0.8],
+  ["T", "Horizon T", "years", 1, 40, 1, 25],
+  ["plazo", "Mortgage term", "years", 1, 40, 1, 25],
+  ["infl", "Effective annual inflation", "%", 0, 12, 0.1, 3.0],
+  ["reval", "Real property appreciation", "%", -4, 6, 0.1, 0.5],
+  ["rinv", "Net investment return", "%", 0, 14, 0.1, 5.0],
+  ["desc", "Discount rate", "%", 0, 12, 0.1, 3.0],
+  ["rb", "Gross rental yield", "%", 0.5, 12, 0.1, 4.0],
+  ["crecAlqReal", "Real rent growth", "%", -3, 5, 0.1, 0.0],
+  ["mant", "Maintenance & HOA", "%", 0, 4, 0.1, 0.0],
+  ["cv", "Final selling cost", "%", 0, 12, 0.1, 0.0]
+];
+
+const BENCH_REF = {
+  pmt: 800.9977124151866,
+  A: 491705.1807848302,
+  B: 274485.7730061076,
+  diff: 217219.4077787226,
+  pvA: 234841.1327776459,
+  pvB: 131095.9338708086,
+  pvDiff: 103745.1989068373
+};
+
+const $ = id => document.getElementById(id);
+const nf0 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+const nf2 = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const eur0 = x => nf0.format(x) + " €";
+const eur2 = x => nf2.format(x) + " €";
+
+const val = {};
+SPEC.forEach(([k, , , , , , def]) => val[k] = def);
+let reinv = true;
+
+function sim(p, rent0Override = null) {
+  const n = p.T * 12;
+  const nLoan = Math.min(p.plazo * 12, n);
+  const i = p.tin / 12;
+  const P = p.precio * (1 - p.entrada);
+  const pmt = nLoan === 0 ? 0 : (Math.abs(i) < 1e-15 ? P / nLoan : P * i / (1 - Math.pow(1 + i, -nLoan)));
+
+  const g = (1 + p.infl) * (1 + p.reval) - 1;
+  const gRent = (1 + p.infl) * (1 + p.crecAlqReal) - 1;
+  const rm = Math.pow(1 + p.rinv, 1 / 12) - 1;
+
+  const r0 = rent0Override != null ? rent0Override : (p.precio * p.rb / 12);
+  const cash0 = p.precio * (p.entrada + p.costes);
+
+  let s = P;
+  let cA = 0;
+  let cB = cash0;
+  let sumAm = 0;
+  let sumInt = 0;
+  let fvB = cash0 * Math.pow(1 + rm, n);
+  let maxBudgetDiff = 0;
+  let V = p.precio;
+
+  const rows = [{
+    y: 0, V: p.precio, D: P, cA: 0, cB: cash0,
+    A: p.precio * (1 - p.cv) - P, B: cash0
+  }];
+
+  for (let m = 1; m <= n; m++) {
+    const V0 = p.precio * Math.pow(1 + g, (m - 1) / 12);
+    V = p.precio * Math.pow(1 + g, m / 12);
+
+    const activeLoan = m <= nLoan && s > 1e-12;
+    const cuota = activeLoan ? pmt : 0;
+    const interes = activeLoan ? s * i : 0;
+    const am = activeLoan ? Math.min(cuota - interes, s) : 0;
+    s = Math.max(0, s - am);
+    sumAm += am;
+    sumInt += interes;
+
+    const outA = cuota + V0 * (p.imp + p.mant) / 12;
+    const rent = r0 * Math.pow(1 + gRent, Math.floor((m - 1) / 12));
+    const diff = outA - rent;
+
+    const aB = Math.max(diff, 0);
+    const aA = p.reinv ? Math.max(-diff, 0) : 0;
+
+    cB = cB * (1 + rm) + aB;
+    cA = cA * (1 + rm) + aA;
+    fvB += aB * Math.pow(1 + rm, n - m);
+
+    if (p.reinv) {
+      const dBud = Math.abs((outA + aA) - (rent + aB));
+      if (dBud > maxBudgetDiff) maxBudgetDiff = dBud;
+    }
+
+    if (m % 12 === 0) {
+      const D = Math.abs(s) < 1e-6 ? 0 : s;
+      rows.push({
+        y: m / 12, V, D, cA, cB,
+        A: V * (1 - p.cv) - D + cA,
+        B: cB
+      });
+    }
+  }
+
+  const D = Math.abs(s) < 1e-6 ? 0 : s;
+  const A = V * (1 - p.cv) - D + cA;
+  const B = cB;
+  return { A, B, rows, pmt, P, sumAm, sumInt, D, cA, cB, fvB, V, cash0, maxBudgetDiff };
+}
+
+function eqRent(p) {
+  const f = r => sim(p, r).A - sim(p, r).B;
+  let lo = 0;
+  let hi = Math.max(p.precio * p.rb / 12, 1);
+  if (f(0) > 0) return NaN;
+  let guard = 0;
+  while (f(hi) < 0 && guard++ < 60) hi *= 2;
+  if (f(hi) < 0) return NaN;
+  for (let k = 0; k < 70; k++) {
+    const mid = 0.5 * (lo + hi);
+    if (f(mid) < 0) lo = mid; else hi = mid;
+  }
+  return 0.5 * (lo + hi);
+}
+
+function buildControls() {
+  $("ctl").innerHTML =
+    SPEC.map(([k, label, unit, min, max, step]) => `
+      <div class="ctl">
+        <label for="r_${k}"><span>${label}</span><b id="v_${k}"></b></label>
+        <input type="range" id="r_${k}" min="${min}" max="${max}" step="${step}">
+      </div>
+    `).join("") +
+    `<label class="chk"><input type="checkbox" id="reinv" checked> Buyer invests surplus</label>
+     <button type="button" id="reset">Reset benchmark</button>`;
+
+  SPEC.forEach(([k]) => {
+    const el = $("r_" + k);
+    el.value = val[k];
+    el.addEventListener("input", () => {
+      val[k] = Number(el.value);
+      if (k === "T" && val.plazo > val.T) {
+        val.plazo = val.T;
+        $("r_plazo").value = val.plazo;
+      }
+      render();
+    });
+  });
+
+  $("reinv").addEventListener("change", e => { reinv = e.target.checked; render(); });
+  $("reset").addEventListener("click", () => {
+    SPEC.forEach(([k, , , , , , def]) => { val[k] = def; $("r_" + k).value = def; });
+    reinv = true;
+    $("reinv").checked = true;
+    $("vista").value = "n";
+    render();
+  });
+  $("vista").addEventListener("change", render);
+}
+
+function getParams() {
+  const q = k => val[k] / 100;
+  return {
+    precio: val.precio,
+    entrada: q("entrada"),
+    costes: q("costes"),
+    tin: q("tin"),
+    imp: q("imp"),
+    T: val.T,
+    plazo: val.plazo,
+    infl: q("infl"),
+    reval: q("reval"),
+    rinv: q("rinv"),
+    desc: q("desc"),
+    rb: q("rb"),
+    crecAlqReal: q("crecAlqReal"),
+    mant: q("mant"),
+    cv: q("cv"),
+    reinv
+  };
+}
+
+function svgChart(rows, scaleFn) {
+  const W = 720, H = 300, L = 68, R = 14, Tpad = 14, Bpad = 30;
+  const a = rows.map(r => scaleFn(r.A, r.y));
+  const b = rows.map(r => scaleFn(r.B, r.y));
+  const minV = Math.min(0, ...a, ...b);
+  const maxV = Math.max(1, ...a, ...b);
+  const span = Math.max(maxV - minV, 1);
+  const T = rows.length - 1;
+  const X = y => L + (W - L - R) * y / Math.max(T, 1);
+  const Y = v => Tpad + (H - Tpad - Bpad) * (1 - (v - minV) / span);
+  const path = arr => arr.map((v, i) => (i ? "L" : "M") + X(i).toFixed(1) + "," + Y(v).toFixed(1)).join("");
+
+  let grid = "";
+  for (let k = 0; k <= 4; k++) {
+    const v = minV + span * k / 4;
+    const y = Y(v);
+    grid += `<line x1="${L}" x2="${W - R}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(--line)"/>
+             <text x="${L - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--mut)">${nf0.format(v / 1000)}k</text>`;
+  }
+  if (minV < 0 && maxV > 0) {
+    const y0 = Y(0);
+    grid += `<line x1="${L}" x2="${W - R}" y1="${y0.toFixed(1)}" y2="${y0.toFixed(1)}" stroke="var(--mut)" stroke-dasharray="4 3"/>`;
+  }
+  const step = Math.max(1, Math.round(T / 8));
+  for (let y = 0; y <= T; y += step) {
+    grid += `<text x="${X(y).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--mut)">${y}</text>`;
+  }
+
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Net worth evolution">
+    ${grid}
+    <path d="${path(a)}" fill="none" stroke="var(--a)" stroke-width="2.5"/>
+    <path d="${path(b)}" fill="none" stroke="var(--b)" stroke-width="2.5"/>
+  </svg>`;
+}
+
+function render() {
+  SPEC.forEach(([k, , unit]) => {
+    const txt = k === "precio" ? nf0.format(val[k]) : nf2.format(val[k]).replace(/\.00$/, "");
+    $("v_" + k).textContent = `${k === "T" || k === "plazo" ? val[k] : txt} ${unit}`;
+  });
+
+  const p = getParams();
+  const s = sim(p);
+  const vista = $("vista").value;
+  const scaleFn = (x, y) => {
+    if (vista === "r") return x / Math.pow(1 + p.infl, y);
+    if (vista === "d") return x / Math.pow(1 + p.desc, y);
+    return x;
+  };
+  const fT = scaleFn(1, p.T);
+  const A_v = s.A * fT;
+  const B_v = s.B * fT;
+  const diff_v = A_v - B_v;
+  const eq = eqRent(p);
+
+  const winner = diff_v > 0 ? "Buy wins" : diff_v < 0 ? "Rent wins" : "Tie";
+
+  $("kpis").innerHTML = `
+    <div class="card kpi"><small>Net worth A (Buy)</small><strong class="A">${eur2(A_v)}</strong><div class="foot">Portfolio A: ${eur0(s.cA * fT)}</div></div>
+    <div class="card kpi"><small>Net worth B (Rent)</small><strong class="B">${eur2(B_v)}</strong><div class="foot">Initial cash: ${eur0(s.cash0)}</div></div>
+    <div class="card kpi"><small>Difference A − B</small><strong>${eur2(diff_v)}</strong><div class="foot">${winner}</div></div>
+    <div class="card kpi"><small>Break-even rent</small><strong>${Number.isNaN(eq) ? "—" : eur2(eq) + "/mo"}</strong><div class="foot">Mortgage payment: ${eur2(s.pmt)}/mo</div></div>
+  `;
+
+  $("chart").innerHTML = svgChart(s.rows, scaleFn);
+
+  const labelVista = vista === "n" ? "nominal (€)" : vista === "r" ? "real, today's €" : "present value (€)";
+  $("tbl-sub").textContent = `View: ${labelVista}`;
+  $("tbl").innerHTML = `
+    <table>
+      <thead><tr><th>Year</th><th>Property val.</th><th>Debt</th><th>Portfolio A</th><th>Net worth A</th><th>Net worth B</th><th>A − B</th></tr></thead>
+      <tbody>
+        ${s.rows.map(r => {
+          const V = scaleFn(r.V, r.y), D = scaleFn(r.D, r.y), cA = scaleFn(r.cA, r.y);
+          const A = scaleFn(r.A, r.y), B = scaleFn(r.B, r.y);
+          return `<tr><td>${r.y}</td><td>${eur0(V)}</td><td>${eur0(D)}</td><td>${eur0(cA)}</td><td>${eur0(A)}</td><td>${eur0(B)}</td><td>${eur0(A - B)}</td></tr>`;
+        }).join("")}
+      </tbody>
+    </table>
+  `;
+
+  const checks = [
+    ["Σ amortization = principal", Math.abs(s.sumAm - s.P) < 1e-4, Math.abs(s.sumAm - s.P)],
+    ["Ending debt ≈ 0 (tol. 1e-4)", Math.abs(s.D) < 1e-4, Math.abs(s.D)],
+    ["Portfolio B = future value (closed form)", Math.abs(s.cB - s.fvB) < 1e-4, Math.abs(s.cB - s.fvB)]
+  ];
+  if (p.reinv) {
+    checks.push(["Identical monthly budget A vs B", s.maxBudgetDiff < 1e-4, s.maxBudgetDiff]);
+  }
+  const allOk = checks.every(c => c[1]);
+  $("ref-badge").innerHTML = `<span class="${allOk ? "ok" : "bad"}">${allOk ? "RECONCILIATION OK" : "CHECK"}</span>`;
+  $("chk").innerHTML = checks.map(([lbl, ok, err]) =>
+    `<div class="chk-item"><span>${ok ? "✓" : "✗"} ${lbl}</span><span class="${ok ? "ok" : "bad"}">err=${err.toExponential(2)}</span></div>`
+  ).join("");
+
+  const pvA = s.A / Math.pow(1 + p.desc, p.T);
+  const pvB = s.B / Math.pow(1 + p.desc, p.T);
+  const pvDiff = pvA - pvB;
+  const isBench = p.precio === 200000 && p.entrada === 0.2 && p.costes === 0.1 && p.tin === 0.035 &&
+    p.imp === 0.008 && p.T === 25 && p.plazo === 25 && p.infl === 0.03 && p.reval === 0.005 &&
+    p.rinv === 0.05 && p.desc === 0.03 && p.rb === 0.04 && p.crecAlqReal === 0 && p.mant === 0 && p.cv === 0 && p.reinv;
+
+  const deltaBench = isBench ? Math.max(
+    Math.abs(s.pmt - BENCH_REF.pmt),
+    Math.abs(s.A - BENCH_REF.A),
+    Math.abs(s.B - BENCH_REF.B),
+    Math.abs(pvA - BENCH_REF.pvA),
+    Math.abs(pvB - BENCH_REF.pvB)
+  ) : null;
+
+  $("ref").innerHTML = `
+    <div><b>Payment:</b> ${eur2(s.pmt)} (ref: ${eur2(BENCH_REF.pmt)})</div>
+    <div><b>Net worth A nom.:</b> ${eur2(s.A)} (ref: ${eur2(BENCH_REF.A)})</div>
+    <div><b>Net worth B nom.:</b> ${eur2(s.B)} (ref: ${eur2(BENCH_REF.B)})</div>
+    <div><b>Diff. nom. A−B:</b> ${eur2(s.A - s.B)} (ref: ${eur2(BENCH_REF.diff)})</div>
+    <div><b>PV A / B:</b> ${eur2(pvA)} / ${eur2(pvB)}</div>
+    <div><b>PV diff / Parity:</b> ${eur2(pvDiff)} ${deltaBench != null ? `(max Δ=${deltaBench.toExponential(2)})` : "(non-benchmark)"}</div>
+  `;
+}
+
+buildControls();
+render();
+</script>
+</body>
+</html>
